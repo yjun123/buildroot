@@ -1,0 +1,123 @@
+#!/bin/sh
+#
+# Configure USB gadget RNDIS Ethernet function.
+
+GADGET_NAME=rndis
+CONFIGFS=/sys/kernel/config
+GADGET_DIR=$CONFIGFS/usb_gadget/$GADGET_NAME
+
+VID=0x35c2
+PID=0xffff
+MANUFACTURER=Sunny
+PRODUCT=RNDIS
+SERIAL=12345678
+
+IPADDR=${IPADDR:-192.168.1.100}
+NETMASK=${NETMASK:-255.255.255.0}
+
+mount_configfs() {
+	modprobe libcomposite 2>/dev/null || true
+	mountpoint -q "$CONFIGFS" || mount -t configfs none "$CONFIGFS"
+}
+
+unbind_udc() {
+	[ -f "$GADGET_DIR/UDC" ] || return 0
+	[ -s "$GADGET_DIR/UDC" ] && echo "" > "$GADGET_DIR/UDC"
+}
+
+cleanup() {
+	unbind_udc
+
+	[ -d "$GADGET_DIR" ] || return 0
+
+	rm -f "$GADGET_DIR/os_desc/c.1"
+	for l in "$GADGET_DIR"/configs/c.1/*; do
+		[ -L "$l" ] && rm -f "$l"
+	done
+
+	rmdir "$GADGET_DIR/configs/c.1/strings/0x409" 2>/dev/null
+	rmdir "$GADGET_DIR/configs/c.1" 2>/dev/null
+	rmdir "$GADGET_DIR/functions/rndis.usb0/os_desc/interface.rndis" 2>/dev/null
+	rmdir "$GADGET_DIR/functions/rndis.usb0/os_desc" 2>/dev/null
+	rmdir "$GADGET_DIR/functions/rndis.usb0" 2>/dev/null
+	rmdir "$GADGET_DIR/strings/0x409" 2>/dev/null
+	rmdir "$GADGET_DIR" 2>/dev/null
+}
+
+start() {
+	mount_configfs
+	cleanup
+
+	mkdir -p "$GADGET_DIR"
+	cd "$GADGET_DIR" || return 1
+
+	echo 0xef > bDeviceClass
+	echo 0x02 > bDeviceSubClass
+	echo 0x01 > bDeviceProtocol
+	echo "$VID" > idVendor
+	echo "$PID" > idProduct
+
+	mkdir -p strings/0x409
+	echo "$MANUFACTURER" > strings/0x409/manufacturer
+	echo "$PRODUCT" > strings/0x409/product
+	echo "$SERIAL" > strings/0x409/serialnumber
+
+	mkdir -p functions/rndis.usb0
+	echo usb0 > functions/rndis.usb0/ifname
+
+	# Microsoft OS descriptors so Windows loads RNDIS automatically.
+	mkdir -p functions/rndis.usb0/os_desc/interface.rndis
+	echo RNDIS > functions/rndis.usb0/os_desc/interface.rndis/compatible_id
+	echo 5162001 > functions/rndis.usb0/os_desc/interface.rndis/sub_compatible_id
+
+	mkdir -p configs/c.1/strings/0x409
+	echo 250 > configs/c.1/MaxPower
+	echo 0xc0 > configs/c.1/bmAttributes
+	echo RNDIS > configs/c.1/strings/0x409/configuration
+	ln -s functions/rndis.usb0 configs/c.1/rndis.usb0
+
+	echo 1 > os_desc/use
+	echo 0xcd > os_desc/b_vendor_code
+	echo MSFT100 > os_desc/qw_sign
+	ln -s configs/c.1 os_desc/c.1
+
+	udc=
+	for i in $(seq 1 50); do
+		udc=$(ls /sys/class/udc 2>/dev/null | head -n 1)
+		[ -n "$udc" ] && break
+		sleep 0.1
+	done
+
+	if [ -z "$udc" ]; then
+		echo "USB RNDIS: no UDC found" >&2
+		return 1
+	fi
+
+	echo "$udc" > UDC
+
+	ifconfig usb0 "$IPADDR" netmask "$NETMASK" up
+	echo "USB RNDIS ready: usb0 $IPADDR netmask $NETMASK (UDC=$udc)"
+}
+
+stop() {
+	unbind_udc
+	ifconfig usb0 down 2>/dev/null
+	cleanup
+}
+
+case "$1" in
+	start)
+		start
+		;;
+	stop)
+		stop
+		;;
+	restart|reload)
+		stop
+		start
+		;;
+	*)
+		echo "Usage: $0 {start|stop|restart}" >&2
+		exit 1
+		;;
+esac
