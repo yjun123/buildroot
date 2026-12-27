@@ -7,8 +7,10 @@
 set -eu
 
 BOARD_DIR="$(cd "$(dirname "$0")" && pwd)"
-BINARIES_DIR="$1"
+BINARIES_DIR="$(cd "$1" && pwd)"
 BOOT_ROOTFS_DIR="$BINARIES_DIR/boot"
+FIP_TOOL_DIR="$BINARIES_DIR/amlogic-boot-fip"
+FIP_OUT_DIR="$BINARIES_DIR/fip"
 
 rm -rf "$BOOT_ROOTFS_DIR"
 mkdir -p "$BOOT_ROOTFS_DIR/extlinux"
@@ -29,3 +31,12 @@ install -m 0644 "$BOARD_DIR/extlinux.conf" \
 	-x lzo \
 	-U \
 	-o "$BINARIES_DIR/boot.ubifs"
+
+# Package U-Boot as an Amlogic FIP image for the bootloader partition.
+rm -rf "$FIP_OUT_DIR"
+mkdir -p "$FIP_OUT_DIR"
+(
+	cd "$FIP_TOOL_DIR"
+	./build-fip.sh rokid-mini-rp015 \
+		"$BINARIES_DIR/u-boot.bin" "$FIP_OUT_DIR"
+)
