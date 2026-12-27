@@ -1,0 +1,33 @@
+BlueZ 5.88: tolerate AT+COPS?/AT+COPS= errors during HFP HF SLC setup
+
+BlueZ's HFP Hands-Free SLC setup aborts when the Audio Gateway replies ERROR
+to the optional operator-selection queries AT+COPS? / AT+COPS=.  PipeWire's
+backend-native AG has no modem and replies ERROR, so the SLC never completes
+and SCO voice audio is never negotiated.  Log the error and continue.
+
+Apply with: patch -p1 -d <bluez5_utils-5.88 source dir> < this file
+
+--- a/src/shared/hfp.c
++++ b/src/shared/hfp.c
+@@ -2468,8 +2468,9 @@
+ 	DBG(hfp, "");
+
+ 	if (result != HFP_RESULT_OK) {
+-		DBG(hfp, "hf: COPS? error: %d", result);
+-		goto failed;
++		/* Optional operator query; some AGs (e.g. PipeWire without a
++		 * modem) reply ERROR. Do not abort SLC setup for this. */
++		DBG(hfp, "hf: COPS? error: %d, continuing", result);
+ 	}
+
+ 	/* SLC creation done, continue with default setup */
+@@ -2496,8 +2497,7 @@
+ 	DBG(hfp, "");
+
+ 	if (result != HFP_RESULT_OK) {
+-		DBG(hfp, "hf: COPS= error: %d", result);
+-		goto failed;
++		DBG(hfp, "hf: COPS= error: %d, continuing", result);
+ 	}
+
+ 	/* SLC creation done, continue with default setup */

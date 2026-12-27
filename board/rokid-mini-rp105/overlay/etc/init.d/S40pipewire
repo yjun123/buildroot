@@ -1,0 +1,112 @@
+#!/bin/sh
+#
+# Start PipeWire and the WirePlumber session manager.
+#
+
+RUNTIME_DIR="/run/pipewire"
+PIPEWIRE_PIDFILE="/var/run/pipewire.pid"
+WIREPLUMBER_PIDFILE="/var/run/wireplumber.pid"
+WIREPLUMBER_PROFILE="main-embedded"
+
+setup_runtime() {
+	mkdir -p "$RUNTIME_DIR"
+	chown pipewire:pipewire "$RUNTIME_DIR"
+	chmod 0770 "$RUNTIME_DIR"
+
+	umask 007
+	export XDG_RUNTIME_DIR="$RUNTIME_DIR"
+	export PIPEWIRE_RUNTIME_DIR="$RUNTIME_DIR"
+	export HOME="$RUNTIME_DIR"
+	export XDG_STATE_HOME="$RUNTIME_DIR"
+}
+
+start_pipewire() {
+	printf 'Starting pipewire: '
+	if start-stop-daemon -S -q -b -m -p "$PIPEWIRE_PIDFILE" \
+		-c pipewire:pipewire -x /usr/bin/pipewire; then
+		i=0
+		while [ ! -S "$RUNTIME_DIR/pipewire-0-manager" ] && [ "$i" -lt 50 ]; do
+			sleep 0.1
+			i=$((i + 1))
+		done
+		if [ -S "$RUNTIME_DIR/pipewire-0-manager" ]; then
+			echo "OK"
+			return 0
+		fi
+	fi
+	echo "FAIL"
+	return 1
+}
+
+start() {
+	setup_runtime
+
+	start_pipewire || return 1
+
+	printf 'Starting wireplumber: '
+	if start-stop-daemon -S -q -b -m -p "$WIREPLUMBER_PIDFILE" \
+		-c pipewire:pipewire -x /usr/bin/wireplumber -- \
+		-p "$WIREPLUMBER_PROFILE"; then
+		echo "OK"
+	else
+		echo "FAIL"
+		return 1
+	fi
+}
+
+stop_daemon() {
+	name="$1"
+	pidfile="$2"
+	daemon="$3"
+
+	printf 'Stopping %s: ' "$name"
+	if start-stop-daemon -K -q -p "$pidfile" --exec "$daemon"; then
+		while start-stop-daemon -K -t -q -p "$pidfile" --exec "$daemon"; do
+			sleep 0.1
+		done
+		echo "OK"
+	else
+		echo "FAIL"
+	fi
+	rm -f "$pidfile"
+}
+
+stop() {
+	stop_daemon wireplumber "$WIREPLUMBER_PIDFILE" /usr/bin/wireplumber
+	stop_daemon pipewire "$PIPEWIRE_PIDFILE" /usr/bin/pipewire
+}
+
+status() {
+	if start-stop-daemon -K -t -q -p "$PIPEWIRE_PIDFILE" --exec /usr/bin/pipewire; then
+		echo "pipewire is running"
+	else
+		echo "pipewire is stopped"
+	fi
+	if start-stop-daemon -K -t -q -p "$WIREPLUMBER_PIDFILE" --exec /usr/bin/wireplumber; then
+		echo "wireplumber is running"
+	else
+		echo "wireplumber is stopped"
+	fi
+}
+
+case "$1" in
+	start)
+		start
+		;;
+	stop)
+		stop
+		;;
+	restart|reload)
+		stop
+		start
+		;;
+	status)
+		status
+		;;
+	*)
+		echo "Usage: $0 {start|stop|restart|reload|status}"
+		exit 1
+		;;
+esac
+
+exit 0
