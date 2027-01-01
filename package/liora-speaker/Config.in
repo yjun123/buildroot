@@ -1,0 +1,17 @@
+config BR2_PACKAGE_LIORA_SPEAKER
+	bool "liora-speaker"
+	depends on BR2_USE_WCHAR # libglib2
+	depends on BR2_TOOLCHAIN_HAS_THREADS # alsa-lib, libglib2
+	depends on BR2_USE_MMU # libglib2
+	select BR2_PACKAGE_ALSA_LIB
+	select BR2_PACKAGE_LIBGLIB2
+	select BR2_PACKAGE_SBC
+	help
+	  Liora USB/Bluetooth speaker daemon for the Rokid Mini RP105.
+	  Provides liora-bridge (UAC2 USB audio bridge, Bluetooth
+	  A2DP/HFP audio, touch keys and LED spectrum) plus the UAC2
+	  gadget and fallback audio bridge helper scripts.
+
+comment "liora-speaker needs a toolchain w/ wchar, threads"
+	depends on BR2_USE_MMU
+	depends on !BR2_USE_WCHAR || !BR2_TOOLCHAIN_HAS_THREADS
