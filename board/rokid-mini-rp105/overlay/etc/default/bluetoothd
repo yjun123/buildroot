@@ -1,0 +1,3 @@
+# Override S40bluetoothd defaults. -E enables the D-Bus experimental API that
+# BlueZ's built-in HFP Hands-Free profile (SCO voice + microphone) needs.
+BLUETOOTHD_ARGS="-n -E"
