@@ -1,0 +1,46 @@
+#!/bin/sh
+#
+# Liora USB speaker: UAC2 configfs gadget + audio bridge / LED daemon.
+#
+DAEMON=/usr/bin/liora-bridge
+GADGET=/usr/bin/uac2-gadget.sh
+PIDFILE=/var/run/liora-bridge.pid
+LOG=/var/log/liora-bridge.log
+
+start() {
+	mount -t configfs none /sys/kernel/config 2>/dev/null || true
+	$GADGET start
+	echo "Starting liora-bridge: "
+	$DAEMON >>"$LOG" 2>&1 &
+	echo $! > "$PIDFILE"
+	echo "OK"
+}
+
+stop() {
+	echo "Stopping liora-bridge: "
+	if [ -f "$PIDFILE" ]; then
+		kill "$(cat "$PIDFILE")" 2>/dev/null || true
+		rm -f "$PIDFILE"
+	fi
+	$GADGET stop
+	echo "OK"
+}
+
+status() {
+	if [ -f "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE")" 2>/dev/null; then
+		echo "liora-bridge is running (pid $(cat "$PIDFILE"))"
+	else
+		echo "liora-bridge is stopped"
+	fi
+	$GADGET status
+}
+
+case "$1" in
+	start) start ;;
+	stop) stop ;;
+	restart|reload) stop; sleep 0.5; start ;;
+	status) status ;;
+	*) echo "Usage: $0 {start|stop|restart|status}"; exit 1 ;;
+esac
+
+exit 0
